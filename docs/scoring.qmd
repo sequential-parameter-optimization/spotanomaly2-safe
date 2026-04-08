@@ -1,0 +1,174 @@
+---
+title: "Scorer Guide"
+---
+
+`spotanomaly2-safe` provides three anomaly scoring algorithms, all following
+the same two-method contract: `fit(residuals_train)` and
+`score(residuals) → np.ndarray`.
+
+## Scorer comparison
+
+| Scorer | Score definition | Statefulness | Best when |
+|--------|-----------------|-------------|-----------|
+| `KMeansAnomalyScorer` | Min Euclidean distance to cluster centre (in StandardScaler space) | Stateful (fits K-Means model) | Residuals form distinct clusters |
+| `IsolationForestAnomalyScorer` | Negated `decision_function` of Isolation Forest | Stateful (fits forest) | Unknown contamination rate, arbitrary distributions |
+| `NormAnomalyScorer` | L_p norm of raw residuals | Stateless | Simple baseline / debugging |
+
+All scorers use the convention **higher score = more anomalous**.
+
+---
+
+## KMeansAnomalyScorer
+
+Fits a K-Means model on training residuals (after StandardScaler normalization),
+then scores each test sample as the **minimum Euclidean distance** to the nearest
+cluster centre.
+
+```python
+from spotanomaly2_safe import KMeansAnomalyScorer
+import numpy as np
+
+rng = np.random.default_rng(0)
+residuals_train = rng.normal(size=(300, 2))
+residuals_test  = rng.normal(size=(20, 2))
+
+scorer = KMeansAnomalyScorer(n_clusters=3)
+scorer.fit(residuals_train)
+scores = scorer.score(residuals_test)   # shape (20,)
+```
+
+### Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `n_clusters` | int | 3 | Number of clusters (ignored when `auto_select_k=True`) |
+| `auto_select_k` | bool | False | Select K automatically via Elbow Method |
+| `k_min` | int | 1 | Minimum K to evaluate |
+| `k_max` | int | 10 | Maximum K to evaluate |
+| `window` | int | 1 | Window size (reserved) |
+| `component_wise` | bool | False | Per-component scoring (reserved) |
+
+### Automatic cluster selection
+
+```python
+scorer = KMeansAnomalyScorer(auto_select_k=True, k_min=2, k_max=8)
+scorer.fit(residuals_train)
+
+print("Selected K:", scorer.n_clusters)
+# elbow_results contains k_values, inertias, optimal_k
+print(scorer.elbow_results)
+```
+
+The Elbow Method evaluates inertia for each K in `[k_min, k_max]` and selects
+the point with the maximum second derivative (sharpest bend in the curve).
+
+---
+
+## IsolationForestAnomalyScorer
+
+Builds an ensemble of random isolation trees.  Anomalous samples are isolated
+in fewer splits (shorter path length → higher anomaly score).
+
+```python
+from spotanomaly2_safe import IsolationForestAnomalyScorer
+import numpy as np
+
+rng = np.random.default_rng(42)
+residuals_train = rng.normal(size=(300, 2))
+
+scorer = IsolationForestAnomalyScorer(
+    contamination=0.05,   # expected fraction of anomalies
+    n_estimators=200,
+    random_state=42,
+)
+scorer.fit(residuals_train)
+scores = scorer.score(np.array([[0.0, 0.0], [50.0, 50.0]]))
+# scores[1] >> scores[0]  (outlier has higher score)
+```
+
+### Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `contamination` | float | 0.1 | Expected outlier fraction in training data |
+| `n_estimators` | int | 100 | Number of isolation trees |
+| `max_samples` | str \| int \| float | `"auto"` | Samples per tree (`"auto"` = min(256, n)) |
+| `random_state` | int | 42 | Random seed |
+| `window` | int | 1 | Window size (reserved) |
+| `component_wise` | bool | False | Per-component scoring (reserved) |
+
+::: {.callout-note}
+When using `IsolationForestScorer` via the `ForecastingAnomalyDetector` pipeline,
+the default `high_quantile` is automatically raised from `0.99` to `0.995` to
+account for the wider score distribution produced by Isolation Forest.
+:::
+
+---
+
+## NormAnomalyScorer
+
+The simplest scorer — no model training required.  The anomaly score is the
+**L_p norm** of the residual vector:
+
+$$\text{score}(r) = \|r\|_p = \left(\sum_i |r_i|^p\right)^{1/p}$$
+
+```python
+from spotanomaly2_safe import NormAnomalyScorer
+import numpy as np
+
+scorer = NormAnomalyScorer(ord=2)   # L2 norm (default)
+scorer.fit(np.zeros(100))           # no-op
+
+residuals = np.array([[1.0, 0.0], [3.0, 4.0]])
+print(scorer.score(residuals))      # [1.0, 5.0]
+```
+
+### Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `ord` | int | 2 | Norm order: `1` = L1 (Manhattan), `2` = L2 (Euclidean) |
+
+---
+
+## Using scorers via the pipeline
+
+The recommended way to use scorers is through `ForecastingAnomalyDetector`,
+which handles normalization and threshold detection automatically:
+
+```python
+import numpy as np
+import pandas as pd
+from spotanomaly2_safe import ForecastingAnomalyDetector
+
+rng = np.random.default_rng(0)
+y_true_train = pd.DataFrame(rng.normal(size=(300, 2)))
+y_pred_train = pd.DataFrame(y_true_train.values + rng.normal(scale=0.1, size=(300, 2)))
+y_true_test  = pd.DataFrame(rng.normal(size=(50, 2)), index=pd.RangeIndex(300, 350))
+y_pred_test  = pd.DataFrame(y_true_test.values + rng.normal(scale=0.1, size=(50, 2)), index=pd.RangeIndex(300, 350))
+
+for scorer_name in ["KMeansScorer", "IsolationForestScorer", "NormScorer"]:
+    det = ForecastingAnomalyDetector(scorer_name=scorer_name)
+    scores_df, flags_df = det.fit_score_detect(
+        y_true_train, y_pred_train,
+        y_true_test,  y_pred_test,
+    )
+    n_flagged = flags_df["anomaly_flag"].sum()
+    print(f"{scorer_name}: {n_flagged} anomalies flagged")
+```
+
+---
+
+## Vendor implementations
+
+All three scorers rely on lightweight **numpy-only** implementations in
+`spotanomaly2-safe.scoring._vendors`:
+
+| Class | Replaces | Algorithm |
+|-------|----------|-----------|
+| `StandardScaler` | `sklearn.preprocessing.StandardScaler` | Column-wise z-score normalization |
+| `KMeans` | `sklearn.cluster.KMeans` | Lloyd's algorithm with k-means++ init (Arthur & Vassilvitskii 2007) |
+| `IsolationForest` | `sklearn.ensemble.IsolationForest` | Liu, Ting & Zhou 2008 |
+
+These implementations expose only the API surface needed by the scorers,
+avoiding the scikit-learn dependency and its transitive CVE exposure.

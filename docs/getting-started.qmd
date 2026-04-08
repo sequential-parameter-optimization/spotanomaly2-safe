@@ -1,0 +1,183 @@
+---
+title: "Getting Started"
+---
+
+This guide walks through the main concepts and usage patterns of
+`spotanomaly2-safe`.
+
+## Installation
+
+```bash
+uv add spotanomaly2-safe   # recommended
+# or
+pip install spotanomaly2-safe
+```
+
+Python **3.13+** is required.
+
+## Core concepts
+
+### Residuals
+
+The library works on **forecast residuals**: the element-wise difference
+between ground-truth observations and model predictions:
+
+$$r_t = y_t - \hat{y}_t$$
+
+A large residual at time $t$ means the forecast was far off, which may
+indicate an anomaly.
+
+### Pipeline components
+
+```
+y_true, y_pred
+      │
+      ▼
+  Scorer.fit(residuals_train)
+  Scorer.score(residuals)  ──▶  raw scores (higher = more anomalous)
+      │
+      ▼
+  ScoreNormalizer.fit(scores_train)
+  ScoreNormalizer.transform(scores)  ──▶  scores ∈ [0, 1]  (optional)
+      │
+      ▼
+  QuantileAnomalyDetector.fit(scores_train)
+  QuantileAnomalyDetector.detect(scores)  ──▶  flags ∈ {0, 1}
+```
+
+The `ForecastingAnomalyDetector` pipeline class wires all three components
+together automatically.
+
+## Step-by-step example
+
+### 1 — Prepare data
+
+```python
+import numpy as np
+import pandas as pd
+
+rng = np.random.default_rng(42)
+n_train = 400
+
+# Simulate a 2-output forecasting model
+idx_train = pd.RangeIndex(n_train)
+y_true_train = pd.DataFrame(rng.normal(size=(n_train, 2)), index=idx_train)
+y_pred_train = pd.DataFrame(
+    y_true_train.values + rng.normal(scale=0.15, size=(n_train, 2)),
+    index=idx_train,
+)
+
+n_test = 60
+idx_test = pd.RangeIndex(n_train, n_train + n_test)
+y_true_test = pd.DataFrame(rng.normal(size=(n_test, 2)), index=idx_test)
+y_pred_test = pd.DataFrame(
+    y_true_test.values + rng.normal(scale=0.15, size=(n_test, 2)),
+    index=idx_test,
+)
+# Inject a clear anomaly at position 5
+y_true_test.iloc[5, :] = 50.0
+```
+
+### 2 — Create and fit the pipeline
+
+```python
+from spotanomaly2_safe import ForecastingAnomalyDetector
+
+det = ForecastingAnomalyDetector(
+    scorer_name="KMeansScorer",
+    scorer_params={"n_clusters": 3},
+    high_quantile=0.99,
+    normalize_scores=True,
+)
+det.fit(y_true_train, y_pred_train)
+```
+
+### 3 — Score and detect
+
+```python
+scores_df, flags_df = det.score_and_detect(y_true_test, y_pred_test)
+
+print(scores_df.head(10))
+# Columns: anomaly_score, anomaly_score_normalized
+
+print(flags_df[flags_df["anomaly_flag"] == 1])
+# Should include row 5 (the injected anomaly)
+```
+
+### 4 — One-call shortcut
+
+When training and test data are available simultaneously, use:
+
+```python
+scores_df, flags_df = det.fit_score_detect(
+    y_true_train, y_pred_train,
+    y_true_test,  y_pred_test,
+)
+```
+
+## Using individual components
+
+You can also use the scorer, normalizer, and detector independently:
+
+```python
+import numpy as np
+from spotanomaly2_safe import (
+    KMeansAnomalyScorer,
+    ScoreNormalizer,
+    QuantileAnomalyDetector,
+)
+
+residuals_train = np.random.default_rng(0).normal(size=(200, 2))
+residuals_test  = np.random.default_rng(1).normal(size=(20, 2))
+
+# Score
+scorer = KMeansAnomalyScorer(n_clusters=4)
+scorer.fit(residuals_train)
+scores = scorer.score(residuals_test)
+
+# Normalize
+normalizer = ScoreNormalizer(normalization_quantile=0.99)
+normalizer.fit(scorer.score(residuals_train))
+scores_normalized = normalizer.transform(scores)
+
+# Detect
+detector = QuantileAnomalyDetector(high_quantile=0.99)
+detector.fit(scorer.score(residuals_train))
+flags = detector.detect(scores)
+```
+
+## Automatic cluster selection (K-Means)
+
+Pass `auto_select_k=True` to let the scorer choose the number of clusters
+using the Elbow Method:
+
+```python
+from spotanomaly2_safe import KMeansAnomalyScorer
+
+scorer = KMeansAnomalyScorer(auto_select_k=True, k_min=2, k_max=10)
+scorer.fit(residuals_train)
+
+print("Selected K:", scorer.n_clusters)
+print("Elbow diagnostics:", scorer.elbow_results)
+```
+
+## Error handling
+
+All errors inherit from `SpotAnomalySafeError`:
+
+```python
+from spotanomaly2_safe.exceptions import SpotAnomalySafeError
+from spotanomaly2_safe import QuantileAnomalyDetector
+import numpy as np
+
+detector = QuantileAnomalyDetector()
+try:
+    detector.detect(np.array([1.0, 2.0]))  # not fit yet
+except SpotAnomalySafeError as e:
+    print(f"Caught: {e}")
+```
+
+## Next steps
+
+- [Scorer Guide](scoring.qmd) — detailed comparison of all scoring algorithms.
+- [API Reference](reference/index.qmd) — full parameter documentation for every class.

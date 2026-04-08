@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: 2026 bartzbeielstein
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# =============================================================================
+# _quarto.yml  —  spotanomaly2-safe Documentation
+# =============================================================================
+# Master project configuration for Quarto.
+#
+# Build pipeline:
+#   1. docs/pre-render.py  → _variables.yml  (version extraction)
+#   2. quartodoc build     → docs/reference/*.qmd  (API autodoc)
+#   3. quarto render       → _site/  (full HTML site)
+#   4. quarto publish      → gh-pages branch
+#
+# ⚠️  Safety-critical note: pin Quarto and quartodoc versions in CI to
+#     guarantee reproducible renders across audit cycles.
+# =============================================================================
+
+project:
+  type: website
+  output-dir: _site
+
+  # ── Render allowlist ──────────────────────────────────────────────────────
+  # Without this, Quarto renders EVERY .md/.qmd in the repo
+  # (CHANGELOG.md, MODEL_CARD.md, CONTRIBUTING.md, …) and one of them
+  # ends up as the root index.  List only what belongs in the docs site.
+  render:
+    - "index.qmd"        # root home page
+    - "docs/**/*.qmd"    # all hand-written docs
+    - "docs/**/*.md"     # any remaining markdown in docs/
+
+  # Pre-render hook: extracts version from pyproject.toml → _variables.yml
+  # so that {{< var version >}} works in any .qmd file.
+  pre-render: docs/pre-render.py
+
+filters:
+  - docs/interlinks.lua
+
+interlinks:
+  sources:
+    python:
+      url: "https://docs.python.org/3/"
+    pandas:
+      url: "https://pandas.pydata.org/docs/"
+    numpy:
+      url: "https://numpy.org/doc/stable/"
+
+# =============================================================================
+# Website metadata & navigation
+# =============================================================================
+website:
+  title: "spotanomaly2-safe"
+  description: "Stateless anomaly scoring for forecast-based anomaly detection"
+  site-url: "https://sequential-parameter-optimization.github.io/spotanomaly2-safe/"
+  repo-url: "https://github.com/sequential-parameter-optimization/spotanomaly2-safe"
+  repo-actions: [edit, issue]
+
+  # ── Minimal top bar (search + GitHub icon only) ───────────────────────────
+  navbar:
+    background: primary
+    search: true
+    right:
+      - icon: github
+        href: "https://github.com/sequential-parameter-optimization/spotanomaly2-safe"
+        aria-label: "GitHub repository"
+
+  # ── Left sidebar (primary navigation) ────────────────────────────────────
+  sidebar:
+    style: "docked"
+    search: false
+    collapse-level: 1
+    contents:
+      - text: "Home"
+        file: index.qmd
+      - text: "Getting Started"
+        file: docs/getting-started.qmd
+
+      - section: "API Reference"
+        contents:
+          - text: "Overview"
+            file: docs/reference/index.qmd
+
+          - section: "Pipeline"
+            contents:
+              - text: "ForecastingAnomalyDetector"
+                file: docs/reference/scoring.pipeline.ForecastingAnomalyDetector.qmd
+
+          - section: "Scorers"
+            contents:
+              - text: "KMeansAnomalyScorer"
+                file: docs/reference/scoring.scorers.KMeansAnomalyScorer.qmd
+              - text: "IsolationForestAnomalyScorer"
+                file: docs/reference/scoring.scorers.IsolationForestAnomalyScorer.qmd
+              - text: "NormAnomalyScorer"
+                file: docs/reference/scoring.scorers.NormAnomalyScorer.qmd
+
+          - section: "Detection & Normalization"
+            contents:
+              - text: "QuantileAnomalyDetector"
+                file: docs/reference/scoring.detector.QuantileAnomalyDetector.qmd
+              - text: "ScoreNormalizer"
+                file: docs/reference/scoring.normalizer.ScoreNormalizer.qmd
+
+          - text: "Exceptions"
+            file: docs/reference/exceptions.qmd
+
+      - section: "Guides"
+        contents:
+          - text: "Scorer Guide"
+            file: docs/scoring.qmd
+
+  # ── Page footer ───────────────────────────────────────────────────────────
+  page-footer:
+    center: |
+      Copyright © 2026 bartzbeielstein |
+      [AGPL-3.0-or-later](https://www.gnu.org/licenses/agpl-3.0.html)
+
+  search:
+    location: navbar
+    type: overlay
+
+# =============================================================================
+# HTML output format
+# =============================================================================
+format:
+  html:
+    # Light/dark theme toggle
+    theme:
+      light: cosmo
+      dark: darkly
+    # Table of contents on every page
+    toc: true
+    toc-depth: 3
+    toc-location: right
+    # Code block features
+    code-copy: true
+    code-fold: false
+    highlight-style: github
+    # Math — MathJax renders $…$ inline and $$…$$ display blocks
+    html-math-method: mathjax
+    # Smooth anchor scrolling
+    smooth-scroll: true
+    # Link external URLs with an icon
+    link-external-icon: true
+    link-external-newwindow: true
+
+# =============================================================================
+# quartodoc — API reference generation
+# =============================================================================
+# Run `quartodoc build` before `quarto render`.
+# Generated files land in docs/reference/ and are committed to the repo (or
+# generated fresh in CI before every render).
+#
+# Documentation: https://machow.github.io/quartodoc/
+# =============================================================================
+quartodoc:
+  package: spotanomaly2_safe
+  dir: docs/reference
+  title: API Reference
+  parser: google
+  render_interlinks: true
+
+  sections:
+
+    # ── Pipeline ─────────────────────────────────────────────────────────────
+    - title: "Pipeline"
+      desc: |
+        End-to-end anomaly detection pipeline combining scorer, normalizer,
+        and detector.
+      contents:
+        - scoring.pipeline.ForecastingAnomalyDetector
+
+    # ── Scorers ───────────────────────────────────────────────────────────────
+    - title: "Scorers"
+      desc: |
+        Algorithms for computing anomaly scores from forecast residuals.
+        All scorers follow the same two-method contract:
+        ``fit(residuals_train)`` and ``score(residuals) → np.ndarray``.
+      contents:
+        - scoring.scorers.KMeansAnomalyScorer
+        - scoring.scorers.IsolationForestAnomalyScorer
+        - scoring.scorers.NormAnomalyScorer
+
+    # ── Detection & Normalization ─────────────────────────────────────────────
+    - title: "Detection & Normalization"
+      desc: |
+        Threshold-based anomaly detection and score normalization utilities.
+      contents:
+        - scoring.detector.QuantileAnomalyDetector
+        - scoring.normalizer.ScoreNormalizer
+
+    # ── Exceptions ────────────────────────────────────────────────────────────
+    - title: "Exceptions"
+      desc: |
+        Custom exception types for safety-critical failure signalling.
+      contents:
+        - exceptions

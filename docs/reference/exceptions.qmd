@@ -1,0 +1,59 @@
+# exceptions { #spotanomaly2-safe.exceptions }
+
+`exceptions`
+
+Exception hierarchy for the anomaly scoring library.
+
+## Classes
+
+| Name | Description |
+| --- | --- |
+| [InsufficientDataException](#spotanomaly2-safe.exceptions.InsufficientDataException) | Raised when there is not enough data for scoring or detection. |
+| [SpotAnomalySafeError](#spotanomaly2-safe.exceptions.SpotAnomalySafeError) | Base exception for all ``spotanomaly2-safe`` errors. |
+
+### InsufficientDataException { #spotanomaly2-safe.exceptions.InsufficientDataException }
+
+```python
+exceptions.InsufficientDataException()
+```
+
+Raised when there is not enough data for scoring or detection.
+
+Inherits from both :class:`SpotAnomalySafeError` and :class:`ValueError`
+so callers can catch it either way.
+
+The library requires at least :data:`~spotanomaly2-safe.constants.MIN_TRAIN_SIZE`
+samples (default 100) to produce reliable anomaly scores.
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from spotanomaly2-safe.exceptions import InsufficientDataException
+>>> try:
+...     raise InsufficientDataException("need at least 100 samples, got 12")
+... except ValueError as e:
+...     print(e)
+need at least 100 samples, got 12
+```
+
+### SpotAnomalySafeError { #spotanomaly2-safe.exceptions.SpotAnomalySafeError }
+
+```python
+exceptions.SpotAnomalySafeError()
+```
+
+Base exception for all ``spotanomaly2-safe`` errors.
+
+Catch this to handle any library-specific error in a single ``except``
+clause.
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from spotanomaly2-safe.exceptions import SpotAnomalySafeError
+>>> try:
+...     raise SpotAnomalySafeError("something went wrong")
+... except SpotAnomalySafeError as e:
+...     print(e)
+something went wrong
+```

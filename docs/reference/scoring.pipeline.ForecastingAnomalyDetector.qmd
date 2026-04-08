@@ -1,0 +1,240 @@
+# scoring.pipeline.ForecastingAnomalyDetector { #spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector }
+
+```python
+scoring.pipeline.ForecastingAnomalyDetector(
+    scorer_name='KMeansScorer',
+    scorer_params=None,
+    high_quantile=0.99,
+    normalize_scores=True,
+    normalization_quantile=0.99,
+)
+```
+
+End-to-end anomaly detection pipeline for forecasting models.
+
+Orchestrates three components in sequence:
+
+1. **Scorer** — computes a raw anomaly score from the residuals
+   ``y_true - y_pred``.  Choose from ``"KMeansScorer"``,
+   ``"IsolationForestScorer"``, or ``"NormScorer"``.
+2. **Normalizer** (optional) — maps raw scores to ``[0, 1]`` using
+   :class:`~spotanomaly2-safe.scoring.normalizer.ScoreNormalizer`.
+3. **Detector** — flags samples whose score exceeds the
+   ``high_quantile``-th percentile of training scores using
+   :class:`~spotanomaly2-safe.scoring.detector.QuantileAnomalyDetector`.
+
+The pipeline is designed for safety-critical environments:
+
+* **Deterministic** — identical inputs always produce identical outputs.
+* **Fail-safe** — raises explicit exceptions rather than silently
+  producing wrong results.
+* **Stateless externally** — no file I/O, no network access, no global
+  mutable state.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name                   | Type                                                                                 | Description                                                                                                                                                                                                                                   | Default          |
+|------------------------|--------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------|
+| scorer_name            | [str](`str`)                                                                         | Name of the scoring algorithm.  One of ``"KMeansScorer"``, ``"IsolationForestScorer"``, ``"NormScorer"``.                                                                                                                                     | `'KMeansScorer'` |
+| scorer_params          | [Optional](`typing.Optional`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | Keyword arguments forwarded to the scorer constructor. Parameters not accepted by the selected scorer are silently ignored.                                                                                                                   | `None`           |
+| high_quantile          | [float](`float`)                                                                     | Quantile threshold for the anomaly detector. Defaults to ``0.99``.  When ``scorer_name="IsolationForestScorer"`` and this value is the default ``0.99``, it is automatically raised to ``0.995`` to account for the wider score distribution. | `0.99`           |
+| normalize_scores       | [bool](`bool`)                                                                       | Whether to include a normalized score column (``anomaly_score_normalized``) in the output.                                                                                                                                                    | `True`           |
+| normalization_quantile | [float](`float`)                                                                     | Quantile used by the :class:`~spotanomaly2-safe.scoring.normalizer.ScoreNormalizer`.                                                                                                                                                           | `0.99`           |
+
+## Examples {.doc-section .doc-section-examples}
+
+**Quickstart** — one-call fit-and-detect:
+
+```python
+>>> import numpy as np
+>>> import pandas as pd
+>>> from spotanomaly2-safe import ForecastingAnomalyDetector
+>>> rng = np.random.default_rng(0)
+>>> idx_train = pd.RangeIndex(300)
+>>> idx_test  = pd.RangeIndex(300, 350)
+>>> y_true_train = pd.DataFrame(rng.normal(size=(300, 1)), index=idx_train)
+>>> y_pred_train = pd.DataFrame(rng.normal(scale=0.1, size=(300, 1)) + y_true_train.values, index=idx_train)
+>>> y_true_test  = pd.DataFrame(rng.normal(size=(50, 1)),  index=idx_test)
+>>> y_pred_test  = pd.DataFrame(rng.normal(scale=0.1, size=(50, 1)) + y_true_test.values, index=idx_test)
+>>> det = ForecastingAnomalyDetector(scorer_name="KMeansScorer")
+>>> scores_df, flags_df = det.fit_score_detect(
+...     y_true_train, y_pred_train,
+...     y_true_test,  y_pred_test,
+... )
+>>> list(scores_df.columns)
+['anomaly_score', 'anomaly_score_normalized']
+>>> list(flags_df.columns)
+['anomaly_flag']
+```
+
+**Inject a clear outlier and verify it is flagged**:
+
+```python
+>>> y_true_test_spike = y_true_test.copy()
+>>> y_pred_test_spike = y_pred_test.copy()
+>>> y_true_test_spike.iloc[0, 0] = 1000.0   # large residual
+>>> scores_df2, flags_df2 = det.score_and_detect(y_true_test_spike, y_pred_test_spike)
+>>> int(flags_df2["anomaly_flag"].iloc[0])
+1
+```
+
+**Using IsolationForest with custom parameters**:
+
+```python
+>>> det_if = ForecastingAnomalyDetector(
+...     scorer_name="IsolationForestScorer",
+...     scorer_params={"n_estimators": 200, "contamination": 0.05},
+... )
+>>> scores_df3, flags_df3 = det_if.fit_score_detect(
+...     y_true_train, y_pred_train,
+...     y_true_test,  y_pred_test,
+... )
+>>> "anomaly_flag" in flags_df3.columns
+True
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [fit](#spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.fit) | Fit the pipeline on training data. |
+| [fit_score_detect](#spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.fit_score_detect) | Fit on training data and score/detect on test data in one call. |
+| [score_and_detect](#spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.score_and_detect) | Score and detect anomalies on test data. |
+
+### fit { #spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.fit }
+
+```python
+scoring.pipeline.ForecastingAnomalyDetector.fit(y_true_train, y_pred_train)
+```
+
+Fit the pipeline on training data.
+
+Computes residuals ``y_true_train - y_pred_train``, then:
+
+1. Fits the scorer on the training residuals.
+2. Scores the training residuals to obtain training anomaly scores.
+3. Fits the normalizer (if enabled) on the training scores.
+4. Fits the detector on the training scores to compute the threshold.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name         | Type                                           | Description                                                                                          | Default    |
+|--------------|------------------------------------------------|------------------------------------------------------------------------------------------------------|------------|
+| y_true_train | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | DataFrame of ground-truth values for the training period.  Shape ``(n_train, n_features)``.          | _required_ |
+| y_pred_train | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | DataFrame of forecast values for the training period.  Must have the same shape as ``y_true_train``. | _required_ |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> import pandas as pd
+>>> from spotanomaly2-safe import ForecastingAnomalyDetector
+>>> rng = np.random.default_rng(1)
+>>> y_true = pd.DataFrame(rng.normal(size=(200, 2)))
+>>> y_pred = pd.DataFrame(y_true.values + rng.normal(scale=0.2, size=(200, 2)))
+>>> det = ForecastingAnomalyDetector(scorer_name="NormScorer")
+>>> det.fit(y_true, y_pred)
+>>> det.detector.threshold is not None
+True
+```
+
+### fit_score_detect { #spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.fit_score_detect }
+
+```python
+scoring.pipeline.ForecastingAnomalyDetector.fit_score_detect(
+    y_true_train,
+    y_pred_train,
+    y_true_test,
+    y_pred_test,
+)
+```
+
+Fit on training data and score/detect on test data in one call.
+
+Convenience wrapper that calls :meth:`fit` followed by
+:meth:`score_and_detect`.  Use this when training and test data are
+available at the same time.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name         | Type                                           | Description                                  | Default    |
+|--------------|------------------------------------------------|----------------------------------------------|------------|
+| y_true_train | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | Ground-truth values for the training period. | _required_ |
+| y_pred_train | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | Forecast values for the training period.     | _required_ |
+| y_true_test  | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | Ground-truth values for the test period.     | _required_ |
+| y_pred_test  | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | Forecast values for the test period.         | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                                                               | Description                                                       |
+|--------|--------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------|
+|        | [tuple](`tuple`)\[[pd](`pandas`).[DataFrame](`pandas.DataFrame`), [pd](`pandas`).[DataFrame](`pandas.DataFrame`)\] | Same ``(scores_df, flags_df)`` tuple as :meth:`score_and_detect`. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> import pandas as pd
+>>> from spotanomaly2-safe import ForecastingAnomalyDetector
+>>> rng = np.random.default_rng(3)
+>>> n_train, n_test = 300, 50
+>>> idx_tr = pd.RangeIndex(n_train)
+>>> idx_te = pd.RangeIndex(n_train, n_train + n_test)
+>>> y_tr  = pd.DataFrame(rng.normal(size=(n_train, 2)), index=idx_tr)
+>>> yp_tr = pd.DataFrame(y_tr.values + rng.normal(scale=0.1, size=(n_train, 2)), index=idx_tr)
+>>> y_te  = pd.DataFrame(rng.normal(size=(n_test, 2)), index=idx_te)
+>>> yp_te = pd.DataFrame(y_te.values + rng.normal(scale=0.1, size=(n_test, 2)), index=idx_te)
+>>> det = ForecastingAnomalyDetector(
+...     scorer_name="KMeansScorer",
+...     scorer_params={"n_clusters": 3},
+... )
+>>> scores_df, flags_df = det.fit_score_detect(y_tr, yp_tr, y_te, yp_te)
+>>> scores_df.shape[0] == n_test
+True
+```
+
+### score_and_detect { #spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector.score_and_detect }
+
+```python
+scoring.pipeline.ForecastingAnomalyDetector.score_and_detect(
+    y_true_test,
+    y_pred_test,
+)
+```
+
+Score and detect anomalies on test data.
+
+Requires the pipeline to have been fitted first via :meth:`fit`.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                           | Description                                                                                    | Default    |
+|-------------|------------------------------------------------|------------------------------------------------------------------------------------------------|------------|
+| y_true_test | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | DataFrame of ground-truth values for the test period.                                          | _required_ |
+| y_pred_test | [pd](`pandas`).[DataFrame](`pandas.DataFrame`) | DataFrame of forecast values for the test period. Must have the same shape as ``y_true_test``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                                                               | Description                                                                                                                                                                                                                                               |
+|--------|--------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [pd](`pandas`).[DataFrame](`pandas.DataFrame`)                                                                     | A tuple ``(scores_df, flags_df)`` where:                                                                                                                                                                                                                  |
+|        | [pd](`pandas`).[DataFrame](`pandas.DataFrame`)                                                                     | * ``scores_df`` — DataFrame indexed like ``y_true_test`` with columns:  - ``"anomaly_score"`` — raw scorer output (higher = more anomalous). - ``"anomaly_score_normalized"`` — score mapped to ``[0, 1]`` (only present when ``normalize_scores=True``). |
+|        | [tuple](`tuple`)\[[pd](`pandas`).[DataFrame](`pandas.DataFrame`), [pd](`pandas`).[DataFrame](`pandas.DataFrame`)\] | * ``flags_df`` — DataFrame indexed like ``y_true_test`` with a single column ``"anomaly_flag"`` containing ``0`` (normal) or ``1`` (anomaly).                                                                                                             |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> import pandas as pd
+>>> from spotanomaly2-safe import ForecastingAnomalyDetector
+>>> rng = np.random.default_rng(2)
+>>> y_tr  = pd.DataFrame(rng.normal(size=(200, 1)))
+>>> yp_tr = pd.DataFrame(y_tr.values + rng.normal(scale=0.1, size=(200, 1)))
+>>> y_te  = pd.DataFrame(rng.normal(size=(20, 1)), index=pd.RangeIndex(200, 220))
+>>> yp_te = pd.DataFrame(y_te.values + rng.normal(scale=0.1, size=(20, 1)), index=pd.RangeIndex(200, 220))
+>>> det = ForecastingAnomalyDetector(scorer_name="NormScorer", normalize_scores=False)
+>>> det.fit(y_tr, yp_tr)
+>>> scores_df, flags_df = det.score_and_detect(y_te, yp_te)
+>>> scores_df.index.equals(y_te.index)
+True
+```

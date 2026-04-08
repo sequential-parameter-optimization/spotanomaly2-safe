@@ -1,0 +1,101 @@
+# scoring.scorers.NormAnomalyScorer { #spotanomaly2-safe.scoring.scorers.NormAnomalyScorer }
+
+```python
+scoring.scorers.NormAnomalyScorer(ord=2)
+```
+
+Anomaly scorer based on the L_p norm of residuals.
+
+The simplest possible scorer: the anomaly score of a sample is the
+**L_p norm** of its residual vector.  No model is trained; the scorer
+is stateless (``fit`` is a no-op).
+
+This scorer is useful as a fast, interpretable baseline.  It works best
+when individual residual magnitudes are directly meaningful and the
+expected distribution is roughly symmetric around zero.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type         | Description                                                                                                                                                                      | Default   |
+|--------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
+| ord    | [int](`int`) | Order of the norm.  Common values:  * ``1`` — L1 (Manhattan) norm, sum of absolute residuals. * ``2`` — L2 (Euclidean) norm (default).  Sensitive to large   single-step errors. | `2`       |
+
+## Examples {.doc-section .doc-section-examples}
+
+1-D residuals (scalar forecasting errors):
+
+```python
+>>> import numpy as np
+>>> from spotanomaly2-safe import NormAnomalyScorer
+>>> scorer = NormAnomalyScorer(ord=2)
+>>> scorer.fit(np.zeros(100))  # no-op
+>>> residuals = np.array([-3.0, 0.5, 0.1, 10.0])
+>>> scorer.score(residuals)
+array([ 3. ,  0.5,  0.1, 10. ])
+```
+
+Multi-output residuals:
+
+```python
+>>> residuals_2d = np.array([[1.0, 0.0], [3.0, 4.0], [0.1, 0.2]])
+>>> NormAnomalyScorer(ord=2).score(residuals_2d)
+array([1.        , 5.        , 0.2236...])
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [fit](#spotanomaly2-safe.scoring.scorers.NormAnomalyScorer.fit) | No-op — the norm scorer requires no training. |
+| [score](#spotanomaly2-safe.scoring.scorers.NormAnomalyScorer.score) | Compute the L_p norm of each residual sample. |
+
+### fit { #spotanomaly2-safe.scoring.scorers.NormAnomalyScorer.fit }
+
+```python
+scoring.scorers.NormAnomalyScorer.fit(residuals)
+```
+
+No-op — the norm scorer requires no training.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name      | Type                                     | Description                                                 | Default    |
+|-----------|------------------------------------------|-------------------------------------------------------------|------------|
+| residuals | [np](`numpy`).[ndarray](`numpy.ndarray`) | Ignored.  Present for API compatibility with other scorers. | _required_ |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from spotanomaly2-safe import NormAnomalyScorer
+>>> NormAnomalyScorer().fit(None)  # does nothing
+```
+
+### score { #spotanomaly2-safe.scoring.scorers.NormAnomalyScorer.score }
+
+```python
+scoring.scorers.NormAnomalyScorer.score(residuals)
+```
+
+Compute the L_p norm of each residual sample.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name      | Type                                     | Description                                                                                                              | Default    |
+|-----------|------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|------------|
+| residuals | [np](`numpy`).[ndarray](`numpy.ndarray`) | Residuals of shape ``(n_samples,)`` or ``(n_samples, n_features)``.  1-D arrays are treated as single-feature residuals. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                     | Description                                                    |
+|--------|------------------------------------------|----------------------------------------------------------------|
+|        | [np](`numpy`).[ndarray](`numpy.ndarray`) | 1-D float array of shape ``(n_samples,)`` with anomaly scores. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> from spotanomaly2-safe import NormAnomalyScorer
+>>> scorer = NormAnomalyScorer(ord=1)
+>>> scorer.score(np.array([[1.0, -2.0], [0.5, 0.5]]))
+array([3., 1.])
+```

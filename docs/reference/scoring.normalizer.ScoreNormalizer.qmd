@@ -1,0 +1,145 @@
+# scoring.normalizer.ScoreNormalizer { #spotanomaly2-safe.scoring.normalizer.ScoreNormalizer }
+
+```python
+scoring.normalizer.ScoreNormalizer(normalization_quantile=0.99)
+```
+
+Normalize anomaly scores to the ``[0, 1]`` range.
+
+Uses a quantile-based min-max strategy so that the bulk of *training*
+scores (those between the ``low_quantile`` and ``high_quantile``
+percentiles) maps to ``[0.01, 0.99]``.  Scores outside that range are
+clipped to ``[0, 1]``, and the mapping is extended by 20 % on each side
+to produce a smooth transition rather than a hard clip at the quantile
+boundaries.
+
+This class is stateful: call :meth:`fit` once on training scores, then
+call :meth:`transform` on any number of test batches.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name                   | Type             | Description                                                                                                                                                          | Default   |
+|------------------------|------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
+| normalization_quantile | [float](`float`) | The *high* quantile used for normalization (e.g. ``0.99``).  The low quantile is derived as ``1.0 - normalization_quantile`` (e.g. ``0.01``).  Defaults to ``0.99``. | `0.99`    |
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name                   | Type                                              | Description                                              |
+|------------------------|---------------------------------------------------|----------------------------------------------------------|
+| normalization_quantile |                                                   | The quantile value passed at construction.               |
+| q_low                  | [Optional](`typing.Optional`)\[[float](`float`)\] | Lower quantile value computed during :meth:`fit`.        |
+| q_high                 | [Optional](`typing.Optional`)\[[float](`float`)\] | Upper quantile value computed during :meth:`fit`.        |
+| is_fitted              | [bool](`bool`)                                    | ``True`` after :meth:`fit` has been called successfully. |
+
+## Examples {.doc-section .doc-section-examples}
+
+Normalize training scores, then transform a held-out test set:
+
+```python
+>>> import numpy as np
+>>> from spotanomaly2-safe import ScoreNormalizer
+>>> rng = np.random.default_rng(42)
+>>> train_scores = rng.exponential(scale=1.0, size=1000)
+>>> normalizer = ScoreNormalizer(normalization_quantile=0.99)
+>>> normalizer.fit(train_scores)
+>>> test_scores = np.array([0.0, 1.0, 5.0, 10.0])
+>>> normalized = normalizer.transform(test_scores)
+>>> (normalized >= 0).all() and (normalized <= 1).all()
+True
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [fit](#spotanomaly2-safe.scoring.normalizer.ScoreNormalizer.fit) | Compute quantile boundaries from training scores. |
+| [transform](#spotanomaly2-safe.scoring.normalizer.ScoreNormalizer.transform) | Map scores to the ``[0, 1]`` range. |
+
+### fit { #spotanomaly2-safe.scoring.normalizer.ScoreNormalizer.fit }
+
+```python
+scoring.normalizer.ScoreNormalizer.fit(scores)
+```
+
+Compute quantile boundaries from training scores.
+
+Handles the edge case of constant scores (all values equal) by
+storing ``q_low = q_high = constant``.  When :meth:`transform` is
+called on constant-fitted data it returns ``0.5`` for every sample.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                     | Description                                               | Default    |
+|--------|------------------------------------------|-----------------------------------------------------------|------------|
+| scores | [np](`numpy`).[ndarray](`numpy.ndarray`) | 1-D array of training anomaly scores.  Must be non-empty. | _required_ |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description             |
+|--------|----------------------------|-------------------------|
+|        | [ValueError](`ValueError`) | If ``scores`` is empty. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> from spotanomaly2-safe import ScoreNormalizer
+>>> normalizer = ScoreNormalizer(normalization_quantile=0.99)
+>>> normalizer.fit(np.linspace(0.0, 10.0, 500))
+>>> normalizer.is_fitted
+True
+>>> round(normalizer.q_low, 2), round(normalizer.q_high, 2)
+(0.1, 9.9)
+```
+
+Constant input maps to ``0.5`` after transform:
+
+```python
+>>> normalizer2 = ScoreNormalizer()
+>>> normalizer2.fit(np.full(100, 3.14))
+>>> normalizer2.transform(np.array([3.14]))
+array([0.5])
+```
+
+### transform { #spotanomaly2-safe.scoring.normalizer.ScoreNormalizer.transform }
+
+```python
+scoring.normalizer.ScoreNormalizer.transform(scores)
+```
+
+Map scores to the ``[0, 1]`` range.
+
+The quantile interval ``[q_low, q_high]`` is first extended by 20 %
+on each side, then linearly mapped to ``[0.01, 0.99]``, and finally
+clipped to ``[0, 1]``.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                     | Description                           | Default    |
+|--------|------------------------------------------|---------------------------------------|------------|
+| scores | [np](`numpy`).[ndarray](`numpy.ndarray`) | Array of anomaly scores to normalize. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                     | Description                                                    |
+|--------|------------------------------------------|----------------------------------------------------------------|
+|        | [np](`numpy`).[ndarray](`numpy.ndarray`) | Float array of the same length as ``scores``, with every value |
+|        | [np](`numpy`).[ndarray](`numpy.ndarray`) | in ``[0, 1]``.                                                 |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                             |
+|--------|----------------------------|-----------------------------------------|
+|        | [ValueError](`ValueError`) | If :meth:`fit` has not been called yet. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> import numpy as np
+>>> from spotanomaly2-safe import ScoreNormalizer
+>>> normalizer = ScoreNormalizer()
+>>> normalizer.fit(np.linspace(0.0, 1.0, 200))
+>>> out = normalizer.transform(np.array([-1.0, 0.0, 0.5, 1.0, 2.0]))
+>>> out.round(3)
+array([0.   , 0.01 , 0.5  , 0.99 , 1.   ])
+```

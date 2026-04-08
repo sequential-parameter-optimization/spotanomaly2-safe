@@ -1,0 +1,43 @@
+# API Reference {.doc .doc-index}
+
+## Pipeline
+
+End-to-end anomaly detection pipeline combining scorer, normalizer,
+and detector.
+
+
+| | |
+| --- | --- |
+| [scoring.pipeline.ForecastingAnomalyDetector](scoring.pipeline.ForecastingAnomalyDetector.qmd#spotanomaly2-safe.scoring.pipeline.ForecastingAnomalyDetector) | End-to-end anomaly detection pipeline for forecasting models. |
+
+## Scorers
+
+Algorithms for computing anomaly scores from forecast residuals.
+All scorers follow the same two-method contract:
+``fit(residuals_train)`` and ``score(residuals) → np.ndarray``.
+
+
+| | |
+| --- | --- |
+| [scoring.scorers.KMeansAnomalyScorer](scoring.scorers.KMeansAnomalyScorer.qmd#spotanomaly2-safe.scoring.scorers.KMeansAnomalyScorer) | Anomaly scorer based on K-Means clustering of residuals. |
+| [scoring.scorers.IsolationForestAnomalyScorer](scoring.scorers.IsolationForestAnomalyScorer.qmd#spotanomaly2-safe.scoring.scorers.IsolationForestAnomalyScorer) | Anomaly scorer based on the Isolation Forest algorithm. |
+| [scoring.scorers.NormAnomalyScorer](scoring.scorers.NormAnomalyScorer.qmd#spotanomaly2-safe.scoring.scorers.NormAnomalyScorer) | Anomaly scorer based on the L_p norm of residuals. |
+
+## Detection & Normalization
+
+Threshold-based anomaly detection and score normalization utilities.
+
+
+| | |
+| --- | --- |
+| [scoring.detector.QuantileAnomalyDetector](scoring.detector.QuantileAnomalyDetector.qmd#spotanomaly2-safe.scoring.detector.QuantileAnomalyDetector) | Anomaly detector using quantile-based thresholding. |
+| [scoring.normalizer.ScoreNormalizer](scoring.normalizer.ScoreNormalizer.qmd#spotanomaly2-safe.scoring.normalizer.ScoreNormalizer) | Normalize anomaly scores to the ``[0, 1]`` range. |
+
+## Exceptions
+
+Custom exception types for safety-critical failure signalling.
+
+
+| | |
+| --- | --- |
+| [exceptions](exceptions.qmd#spotanomaly2-safe.exceptions) | Exception hierarchy for the anomaly scoring library. |

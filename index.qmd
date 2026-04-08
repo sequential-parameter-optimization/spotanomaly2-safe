@@ -1,0 +1,78 @@
+---
+title: "spotanomaly2-safe"
+subtitle: "Stateless anomaly scoring for forecast-based anomaly detection"
+---
+
+`spotanomaly2-safe` {{< var version >}} is a **safety-first** Python library for
+detecting anomalies in time-series forecasting pipelines.  It is designed for
+production environments where deterministic, auditable behaviour is
+non-negotiable.
+
+## Key features
+
+- **Deterministic** — same input always produces bit-identical output.
+- **Fail-safe** — raises explicit exceptions rather than silently returning wrong results.
+- **Minimal dependencies** — only `numpy` and `pandas`; all ML primitives
+  (K-Means, Isolation Forest, StandardScaler) are implemented from scratch to
+  eliminate transitive CVE exposure.
+- **EU AI Act compatible** — fully transparent, white-box algorithms with
+  mathematically provable scoring formulas.
+
+## Installation
+
+```bash
+uv add spotanomaly2-safe
+# or
+pip install spotanomaly2-safe
+```
+
+Python **3.13+** is required.
+
+## Quickstart
+
+```python
+import numpy as np
+import pandas as pd
+from spotanomaly2_safe import ForecastingAnomalyDetector
+
+rng = np.random.default_rng(0)
+n_train, n_test = 300, 50
+
+idx_train = pd.RangeIndex(n_train)
+y_true_train = pd.DataFrame(rng.normal(size=(n_train, 1)), index=idx_train)
+y_pred_train = pd.DataFrame(
+    y_true_train.values + rng.normal(scale=0.1, size=(n_train, 1)),
+    index=idx_train,
+)
+
+idx_test = pd.RangeIndex(n_train, n_train + n_test)
+y_true_test = pd.DataFrame(rng.normal(size=(n_test, 1)), index=idx_test)
+y_pred_test = pd.DataFrame(
+    y_true_test.values + rng.normal(scale=0.1, size=(n_test, 1)),
+    index=idx_test,
+)
+y_true_test.iloc[10, 0] = 100.0  # inject anomaly
+
+det = ForecastingAnomalyDetector(scorer_name="KMeansScorer")
+scores_df, flags_df = det.fit_score_detect(
+    y_true_train, y_pred_train,
+    y_true_test,  y_pred_test,
+)
+
+print(flags_df[flags_df["anomaly_flag"] == 1])
+```
+
+## Choosing a scorer
+
+| Scorer | Score definition | Best when |
+|--------|-----------------|-----------|
+| `KMeansScorer` | Min distance to cluster centre | Residuals form distinct clusters |
+| `IsolationForestScorer` | Negated isolation path length | Unknown contamination rate |
+| `NormScorer` | L_p norm of residuals | Simple baseline / debugging |
+
+## Links
+
+- [Getting Started](docs/getting-started.qmd)
+- [API Reference](docs/reference/index.qmd)
+- [Scorer Guide](docs/scoring.qmd)
+- [GitHub](https://github.com/sequential-parameter-optimization/spotanomaly2-safe)

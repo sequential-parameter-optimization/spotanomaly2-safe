@@ -1,0 +1,8 @@
+# Minimal setup for initial release
+# This file indicates the project uses semantic-release.
+# The actual version is managed in pyproject.toml.
+#
+# For first release, ensure pyproject.toml has:
+# version = "0.1.0"
+#
+# semantic-release will update this automatically on each release.
