@@ -265,3 +265,207 @@ class TestNormAnomalyScorer:
 
         expected = np.linalg.norm(residuals_2d, ord=1, axis=1)
         np.testing.assert_allclose(scores, expected)
+
+    @pytest.mark.parametrize("p", [1, 2, 4, np.inf])
+    def test_lp_norm_matches_numpy(self, residuals_2d, p):
+        """For every supported p, score == np.linalg.norm(., ord=p, axis=1)."""
+        scorer = NormAnomalyScorer(ord=p)
+        scores = scorer.score(residuals_2d)
+
+        expected = np.linalg.norm(residuals_2d, ord=p, axis=1)
+        np.testing.assert_allclose(scores, expected, rtol=0, atol=1e-12)
+        assert scores.shape == (200,)
+
+
+# ---------------------------------------------------------------------------
+# Edge-case contract tests (NaN/Inf, constant, empty, degenerate parameters).
+#
+# These pin the actual observed behaviour as of 2026-05.  Several of them
+# document **deviations** from the README/CLAUDE.md "Input NaN/Inf on
+# residuals is a user-facing error" claim:
+#
+#   * KMeansAnomalyScorer.fit raises ValueError("probabilities contain NaN")
+#     from k-means++ initialisation -- a leaky abstraction but it *does* fail
+#     loudly, so the contract is met.
+#   * IsolationForestAnomalyScorer.fit raises OverflowError from rng.uniform
+#     when the residual range contains inf -- ditto.
+#   * NormAnomalyScorer **silently propagates NaN/Inf** through its score
+#     output.  This violates the documented contract; an xfail-marked test
+#     captures the audit gap so it shows up in CI.
+# ---------------------------------------------------------------------------
+
+
+class TestNanInfContract:
+    """Document NaN/Inf handling for each scorer."""
+
+    @pytest.fixture
+    def nan_residuals(self):
+        return np.array([[1.0, np.nan], [2.0, 3.0], [4.0, 5.0]])
+
+    @pytest.fixture
+    def inf_residuals(self):
+        return np.array([[1.0, np.inf], [2.0, 3.0], [4.0, 5.0]])
+
+    def test_kmeans_raises_on_nan(self, nan_residuals):
+        """KMeans++ produces NaN probabilities when residuals contain NaN."""
+        scorer = KMeansAnomalyScorer(n_clusters=2)
+        with pytest.raises(ValueError, match="(probabilities|NaN)"):
+            scorer.fit(nan_residuals)
+
+    def test_kmeans_raises_on_inf(self, inf_residuals):
+        """Inf in residuals also breaks k-means++ probability normalisation."""
+        scorer = KMeansAnomalyScorer(n_clusters=2)
+        with pytest.raises((ValueError, OverflowError)):
+            scorer.fit(inf_residuals)
+
+    def test_isolation_forest_raises_on_nan(self, nan_residuals):
+        """IF's split-value sampling fails on NaN range bounds."""
+        scorer = IsolationForestAnomalyScorer(n_estimators=5, random_state=0)
+        with pytest.raises((ValueError, OverflowError)):
+            scorer.fit(nan_residuals)
+
+    def test_isolation_forest_raises_on_inf(self, inf_residuals):
+        """``rng.uniform(-inf, inf)`` overflows -> OverflowError."""
+        scorer = IsolationForestAnomalyScorer(n_estimators=5, random_state=0)
+        with pytest.raises((ValueError, OverflowError)):
+            scorer.fit(inf_residuals)
+
+    @pytest.mark.xfail(
+        reason=(
+            "NormAnomalyScorer silently propagates NaN/Inf through to the "
+            "anomaly scores instead of raising.  The library docs claim "
+            "'Input NaN/Inf on residuals is a user-facing error'; the Norm "
+            "scorer does not enforce that contract.  Remove this xfail when "
+            "NormAnomalyScorer.score grows an explicit non-finite check."
+        ),
+        strict=True,
+    )
+    def test_norm_should_raise_on_nan(self, nan_residuals):
+        scorer = NormAnomalyScorer()
+        with pytest.raises((ValueError, RuntimeError)):
+            scorer.score(nan_residuals)
+
+    def test_norm_propagates_nan_today(self, nan_residuals):
+        """Document the current (non-ideal) behaviour: NaN flows through."""
+        scorer = NormAnomalyScorer()
+        scores = scorer.score(nan_residuals)
+        assert np.isnan(scores[0]), "NaN should propagate from the row with NaN"
+        assert np.isfinite(scores[1])
+        assert np.isfinite(scores[2])
+
+    def test_norm_propagates_inf_today(self, inf_residuals):
+        scorer = NormAnomalyScorer()
+        scores = scorer.score(inf_residuals)
+        assert np.isinf(scores[0])
+
+
+class TestConstantResiduals:
+    """Zero-variance residuals -- scorers must not produce NaN scores."""
+
+    @pytest.fixture
+    def const_residuals(self):
+        return np.ones((100, 2))
+
+    def test_norm_handles_constant(self, const_residuals):
+        """NormScorer returns a constant non-NaN score for constant input."""
+        scorer = NormAnomalyScorer(ord=2)
+        scorer.fit(const_residuals)
+        scores = scorer.score(const_residuals)
+
+        assert scores.shape == (100,)
+        assert not np.any(np.isnan(scores))
+        np.testing.assert_allclose(scores, np.sqrt(2.0))
+
+    def test_isolation_forest_handles_constant(self, const_residuals):
+        """IF returns finite (zero-ish) scores for constant input."""
+        scorer = IsolationForestAnomalyScorer(
+            n_estimators=10, random_state=0, contamination=0.1
+        )
+        scorer.fit(const_residuals)
+        scores = scorer.score(const_residuals)
+
+        assert scores.shape == (100,)
+        assert np.all(np.isfinite(scores))
+
+    def test_kmeans_crashes_on_constant_input(self, const_residuals):
+        """Constant residuals -> StandardScaler yields zero distances ->
+        k-means++ produces NaN probabilities and raises."""
+        scorer = KMeansAnomalyScorer(n_clusters=3)
+        with pytest.raises(ValueError, match="(probabilities|NaN)"):
+            scorer.fit(const_residuals)
+
+
+class TestEmptyInput:
+    """Empty residual arrays -- behaviour is undocumented; pin what we see."""
+
+    @pytest.fixture
+    def empty_residuals(self):
+        return np.empty((0, 2))
+
+    def test_norm_handles_empty(self, empty_residuals):
+        """NormScorer is stateless and returns an empty score array."""
+        scorer = NormAnomalyScorer()
+        scorer.fit(empty_residuals)
+        scores = scorer.score(empty_residuals)
+        assert scores.shape == (0,)
+
+    def test_kmeans_raises_on_empty(self, empty_residuals):
+        """KMeans++ cannot pick an initial centre from zero samples."""
+        scorer = KMeansAnomalyScorer(n_clusters=3)
+        with pytest.raises((ValueError, IndexError)):
+            scorer.fit(empty_residuals)
+
+    def test_isolation_forest_raises_on_empty(self, empty_residuals):
+        """IF cannot sample an initial split from zero rows."""
+        scorer = IsolationForestAnomalyScorer(n_estimators=5)
+        with pytest.raises((ValueError, IndexError)):
+            scorer.fit(empty_residuals)
+
+
+class TestDegenerateConfigs:
+    """Edge-case constructor arguments -- documented failure modes."""
+
+    def test_kmeans_more_clusters_than_samples_raises(self):
+        """n_clusters > n_samples -> k-means++ cannot place the
+        ``n_clusters``-th centre (dist_sq sums to zero).  Documented
+        failure mode."""
+        residuals = np.array([[1.0], [2.0], [3.0]])
+        scorer = KMeansAnomalyScorer(n_clusters=10)
+        with pytest.raises(ValueError, match="(probabilities|NaN)"):
+            scorer.fit(residuals)
+
+    def test_isolation_forest_degenerate_n_estimators_max_samples(self):
+        """n_estimators=1, max_samples=1 is degenerate but valid -- IF
+        must still return finite scores."""
+        rng = np.random.default_rng(0)
+        residuals = rng.normal(size=(50, 2))
+        scorer = IsolationForestAnomalyScorer(
+            n_estimators=1, max_samples=1, random_state=0
+        )
+        scorer.fit(residuals)
+        scores = scorer.score(residuals)
+
+        assert scores.shape == (50,)
+        assert np.all(np.isfinite(scores))
+
+
+class TestKMeansAutoSelectKBimodal:
+    """The Elbow Method should detect 2 clusters in deliberately bimodal data."""
+
+    def test_bimodal_residuals_pick_k_2(self):
+        rng = np.random.default_rng(123)
+        # Two well-separated Gaussian clouds in 1-D.
+        cluster_a = rng.normal(loc=-5.0, scale=0.3, size=(300, 1))
+        cluster_b = rng.normal(loc=5.0, scale=0.3, size=(300, 1))
+        residuals = np.vstack([cluster_a, cluster_b])
+
+        scorer = KMeansAnomalyScorer(auto_select_k=True, k_min=1, k_max=8)
+        scorer.fit(residuals)
+
+        # Elbow heuristic on bimodal data must pick k=2.  We pin the exact
+        # value since the inertia curve is unambiguous here.
+        assert scorer.n_clusters == 2, (
+            f"Elbow should pick k=2 on clearly bimodal data, got "
+            f"{scorer.n_clusters}.  Inertias: {scorer.elbow_results['inertias']}"
+        )
+        assert scorer.elbow_results["optimal_k"] == 2
