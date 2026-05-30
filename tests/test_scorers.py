@@ -469,3 +469,139 @@ class TestKMeansAutoSelectKBimodal:
             f"{scorer.n_clusters}.  Inertias: {scorer.elbow_results['inertias']}"
         )
         assert scorer.elbow_results["optimal_k"] == 2
+
+
+class TestDeterminism:
+    """Safety-critical contract: scorers must be reproducible run-to-run.
+
+    ``MODEL_CARD.md`` / ``CLAUDE.md`` mandate determinism (``random_state=42``
+    default).  Two independently-constructed scorers fit + scored on identical
+    data must produce **bit-identical** scores.  Parity-vs-sklearn (in
+    ``test_vendors_parity.py``) proves correctness, not run-to-run stability;
+    these tests pin the stability contract directly.
+    """
+
+    def test_kmeans_is_deterministic(self, residuals_2d):
+        a = KMeansAnomalyScorer(n_clusters=3)
+        b = KMeansAnomalyScorer(n_clusters=3)
+        a.fit(residuals_2d)
+        b.fit(residuals_2d)
+        np.testing.assert_array_equal(a.score(residuals_2d), b.score(residuals_2d))
+
+    def test_kmeans_auto_select_k_is_deterministic(self, residuals_2d):
+        a = KMeansAnomalyScorer(auto_select_k=True, k_min=2, k_max=6)
+        b = KMeansAnomalyScorer(auto_select_k=True, k_min=2, k_max=6)
+        a.fit(residuals_2d)
+        b.fit(residuals_2d)
+        assert a.n_clusters == b.n_clusters
+        np.testing.assert_array_equal(a.score(residuals_2d), b.score(residuals_2d))
+
+    def test_isolation_forest_is_deterministic(self, residuals_2d):
+        a = IsolationForestAnomalyScorer(n_estimators=50, random_state=42)
+        b = IsolationForestAnomalyScorer(n_estimators=50, random_state=42)
+        a.fit(residuals_2d)
+        b.fit(residuals_2d)
+        np.testing.assert_array_equal(a.score(residuals_2d), b.score(residuals_2d))
+
+    def test_isolation_forest_repeated_scoring_is_stable(self, residuals_2d):
+        """Scoring the same fitted forest twice yields identical scores."""
+        scorer = IsolationForestAnomalyScorer(n_estimators=50, random_state=42)
+        scorer.fit(residuals_2d)
+        np.testing.assert_array_equal(
+            scorer.score(residuals_2d), scorer.score(residuals_2d)
+        )
+
+    def test_isolation_forest_seed_actually_matters(self, residuals_2d):
+        """Different ``random_state`` values must produce different scores,
+        proving the seed is wired through (not silently ignored)."""
+        a = IsolationForestAnomalyScorer(n_estimators=50, random_state=1)
+        b = IsolationForestAnomalyScorer(n_estimators=50, random_state=2)
+        a.fit(residuals_2d)
+        b.fit(residuals_2d)
+        assert not np.array_equal(a.score(residuals_2d), b.score(residuals_2d))
+
+
+class TestScoreOrdering:
+    """Obvious outliers must score strictly higher than every inlier.
+
+    These assertions also exist in the scorer docstrings, but the default
+    ``uv run pytest`` run does **not** pass ``--doctest-modules`` (see
+    ``[tool.pytest.ini_options]``), so a score-polarity regression would
+    otherwise pass CI unnoticed.  Pin the ordering as real tests here.
+    """
+
+    def test_kmeans_outlier_scores_higher(self, residuals_2d):
+        scorer = KMeansAnomalyScorer(n_clusters=3)
+        scorer.fit(residuals_2d)
+        inliers = scorer.score(residuals_2d)
+        outlier = scorer.score(np.array([[100.0, 100.0, 100.0]]))
+        assert outlier[0] > inliers.max()
+
+    def test_isolation_forest_outlier_scores_higher(self, residuals_2d):
+        scorer = IsolationForestAnomalyScorer(n_estimators=100, random_state=42)
+        scorer.fit(residuals_2d)
+        inliers = scorer.score(residuals_2d)
+        outlier = scorer.score(np.array([[100.0, 100.0, 100.0]]))
+        assert outlier[0] > inliers.max()
+
+    def test_norm_outlier_scores_higher(self, residuals_2d):
+        scorer = NormAnomalyScorer(ord=2)
+        inliers = scorer.score(residuals_2d)
+        outlier = scorer.score(np.array([[100.0, 100.0, 100.0]]))
+        assert outlier[0] > inliers.max()
+
+
+class TestShapeEquivalence:
+    """``score(x_1d)`` must equal ``score(x_1d.reshape(-1, 1))``.
+
+    Every scorer reshapes 1-D input to ``(n, 1)`` internally; this guards
+    that the two entry shapes stay interchangeable.
+    """
+
+    def test_kmeans_1d_equals_2d(self, residuals_1d):
+        scorer = KMeansAnomalyScorer(n_clusters=3)
+        scorer.fit(residuals_1d)
+        np.testing.assert_array_equal(
+            scorer.score(residuals_1d), scorer.score(residuals_1d.reshape(-1, 1))
+        )
+
+    def test_isolation_forest_1d_equals_2d(self, residuals_1d):
+        scorer = IsolationForestAnomalyScorer(n_estimators=50, random_state=42)
+        scorer.fit(residuals_1d)
+        np.testing.assert_array_equal(
+            scorer.score(residuals_1d), scorer.score(residuals_1d.reshape(-1, 1))
+        )
+
+    def test_norm_1d_equals_2d(self, residuals_1d):
+        scorer = NormAnomalyScorer()
+        np.testing.assert_array_equal(
+            scorer.score(residuals_1d), scorer.score(residuals_1d.reshape(-1, 1))
+        )
+
+
+class TestReservedParams:
+    """``window`` / ``component_wise`` are accepted but currently inert.
+
+    Documents that passing the reserved knobs neither errors nor changes
+    output, so the public constructor signature is safe to rely on.
+    """
+
+    def test_kmeans_accepts_reserved_params(self, residuals_2d):
+        plain = KMeansAnomalyScorer(n_clusters=3)
+        reserved = KMeansAnomalyScorer(n_clusters=3, window=5, component_wise=True)
+        plain.fit(residuals_2d)
+        reserved.fit(residuals_2d)
+        np.testing.assert_array_equal(
+            plain.score(residuals_2d), reserved.score(residuals_2d)
+        )
+
+    def test_isolation_forest_accepts_reserved_params(self, residuals_2d):
+        plain = IsolationForestAnomalyScorer(n_estimators=10, random_state=0)
+        reserved = IsolationForestAnomalyScorer(
+            n_estimators=10, random_state=0, window=5, component_wise=True
+        )
+        plain.fit(residuals_2d)
+        reserved.fit(residuals_2d)
+        np.testing.assert_array_equal(
+            plain.score(residuals_2d), reserved.score(residuals_2d)
+        )
