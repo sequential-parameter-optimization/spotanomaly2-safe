@@ -53,7 +53,9 @@ dev = [
 packages = ["spotanomaly2_safe"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+addopts = "--doctest-modules"
+testpaths = ["tests", "spotanomaly2_safe"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+doctest_optionflags = ["ELLIPSIS", "NORMALIZE_WHITESPACE"]

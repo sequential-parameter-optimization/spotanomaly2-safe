@@ -240,7 +240,7 @@ class KMeansAnomalyScorer:
             >>> scorer.fit(rng.normal(size=(200, 2)))
             >>> normal = rng.normal(size=(5, 2))
             >>> outlier = np.array([[100.0, 100.0]])
-            >>> scorer.score(outlier)[0] > scorer.score(normal).max()
+            >>> bool(scorer.score(outlier)[0] > scorer.score(normal).max())
             True
         """
         if self.kmeans is None or self.scaler is None:

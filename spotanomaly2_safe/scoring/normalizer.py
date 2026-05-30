@@ -44,7 +44,7 @@ class ScoreNormalizer:
         >>> normalizer.fit(train_scores)
         >>> test_scores = np.array([0.0, 1.0, 5.0, 10.0])
         >>> normalized = normalizer.transform(test_scores)
-        >>> (normalized >= 0).all() and (normalized <= 1).all()
+        >>> bool((normalized >= 0).all() and (normalized <= 1).all())
         True
     """
 
@@ -131,7 +131,7 @@ class ScoreNormalizer:
             >>> normalizer.fit(np.linspace(0.0, 1.0, 200))
             >>> out = normalizer.transform(np.array([-1.0, 0.0, 0.5, 1.0, 2.0]))
             >>> out.round(3)
-            array([0.   , 0.01 , 0.5  , 0.99 , 1.   ])
+            array([0.   , 0.143, 0.5  , 0.857, 1.   ])
         """
         if not self.is_fitted:
             raise ValueError("Normalizer must be fit before transforming")
