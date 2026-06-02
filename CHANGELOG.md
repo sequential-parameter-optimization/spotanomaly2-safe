@@ -1,3 +1,10 @@
+## [0.1.0](https://github.com/sequential-parameter-optimization/spotanomaly2-safe/compare/v0.0.0...v0.1.0) (2026-06-02)
+
+
+### Features
+
+* initial public release ([1080b02](https://github.com/sequential-parameter-optimization/spotanomaly2-safe/commit/1080b024095988b869ee68bc481d8092398a7a1e))
+
 <!--
 SPDX-FileCopyrightText: 2026 bartzbeielstein
 SPDX-License-Identifier: AGPL-3.0-or-later
