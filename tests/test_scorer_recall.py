@@ -58,7 +58,9 @@ def _make_injected_anomaly_fixture(
     for i in anom_idx:
         col = int(rng.integers(0, n_cols))
         sign = 1.0 if rng.random() < 0.5 else -1.0
-        pred_test.iat[int(i), col] = pred_test.iat[int(i), col] + sign * anomaly_magnitude
+        pred_test.iat[int(i), col] = (
+            pred_test.iat[int(i), col] + sign * anomaly_magnitude
+        )
 
     return true_train, pred_train, true_test, pred_test, anom_idx
 
@@ -90,10 +92,14 @@ class TestRecallOnInjectedAnomalies:
     """Detection recall on a canonical 20-anomaly fixture."""
 
     @pytest.mark.parametrize("scorer_name", ["KMeansScorer", "NormScorer"])
-    def test_strong_scorers_achieve_perfect_recall(self, scorer_name, injected_anomaly_fixture):
+    def test_strong_scorers_achieve_perfect_recall(
+        self, scorer_name, injected_anomaly_fixture
+    ):
         """KMeans and Norm catch every injected 4-sigma residual spike."""
         recall, _ = _recall_precision(scorer_name, injected_anomaly_fixture)
-        assert recall == 1.0, f"{scorer_name} recall regressed to {recall:.3f}; expected 1.0"
+        assert recall == 1.0, (
+            f"{scorer_name} recall regressed to {recall:.3f}; expected 1.0"
+        )
 
     @pytest.mark.xfail(
         reason=(
@@ -103,7 +109,9 @@ class TestRecallOnInjectedAnomalies:
         ),
         strict=True,
     )
-    def test_isolation_forest_should_match_strong_scorers(self, injected_anomaly_fixture):
+    def test_isolation_forest_should_match_strong_scorers(
+        self, injected_anomaly_fixture
+    ):
         """Aspirational target for IF: recall on par with KMeans / Norm."""
         recall, _ = _recall_precision("IsolationForestScorer", injected_anomaly_fixture)
         assert recall >= 0.95, f"IsolationForest recall {recall:.3f} below 0.95 target"
@@ -122,14 +130,18 @@ class TestRecallOnInjectedAnomalies:
             "floor of 0.50; investigate before merging."
         )
 
-    def test_isolation_forest_underperforms_strong_scorers(self, injected_anomaly_fixture):
+    def test_isolation_forest_underperforms_strong_scorers(
+        self, injected_anomaly_fixture
+    ):
         """Document the gap explicitly: IF currently recalls less than KMeans.
 
         This test will *fail* once IF closes the gap, at which point it
         should be deleted along with the xfail above.  Keeping the gap
         encoded in the test suite makes the regression visible in CI.
         """
-        if_recall, _ = _recall_precision("IsolationForestScorer", injected_anomaly_fixture)
+        if_recall, _ = _recall_precision(
+            "IsolationForestScorer", injected_anomaly_fixture
+        )
         km_recall, _ = _recall_precision("KMeansScorer", injected_anomaly_fixture)
         assert if_recall < km_recall, (
             f"IsolationForest no longer underperforms KMeans "

@@ -292,5 +292,3 @@ class TestIsolationForestParity:
             f"Vendor IF decision_function correlation with sklearn fell to "
             f"{corr:.3f}; expected > 0.6."
         )
-
-

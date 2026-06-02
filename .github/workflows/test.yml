@@ -6,13 +6,13 @@ name: spotanomaly2-safe – tests & coverage
 on:
   push:
     paths:
-      - "spotanomaly2-safe/**"
+      - "spotanomaly2_safe/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
   pull_request:
     paths:
-      - "spotanomaly2-safe/**"
+      - "spotanomaly2_safe/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
@@ -39,7 +39,7 @@ jobs:
         run: uv sync --all-groups
 
       - name: pytest – run tests with coverage
-        run: uv run pytest --cov=spotanomaly2-safe --cov-report=term-missing -v
+        run: uv run pytest --cov=spotanomaly2_safe --cov-report=term-missing -v
 
       - name: Check coverage threshold
-        run: uv run pytest --cov=spotanomaly2-safe --cov-fail-under=100
+        run: uv run pytest --cov=spotanomaly2_safe --cov-fail-under=100

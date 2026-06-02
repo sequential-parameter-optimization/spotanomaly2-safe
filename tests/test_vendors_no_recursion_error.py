@@ -78,9 +78,7 @@ class TestKMeansRobustness:
         X = rng.normal(size=(100, 3))
         km = KMeans(n_clusters=1, random_state=0, n_init=3).fit(X)
         assert km.cluster_centers_ is not None
-        np.testing.assert_allclose(
-            km.cluster_centers_[0], X.mean(axis=0), atol=1e-10
-        )
+        np.testing.assert_allclose(km.cluster_centers_[0], X.mean(axis=0), atol=1e-10)
 
     def test_already_separated_data_converges_quickly(self):
         """Pre-separated blobs hit the tol-based early exit on iter 1."""

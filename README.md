@@ -67,7 +67,7 @@ uv add spotanomaly2-safe
 ## Usage
 
 ```python
-from spotanomaly2-safe import ForecastingAnomalyDetector
+from spotanomaly2_safe import ForecastingAnomalyDetector
 
 detector = ForecastingAnomalyDetector(
     scorer_name="KMeansScorer",

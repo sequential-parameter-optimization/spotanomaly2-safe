@@ -66,7 +66,7 @@ jobs:
 
       - name: Run pytest
         run: |
-          pytest tests/ -v --tb=short --cov=spotanomaly2-safe --cov-branch --cov-report=xml --cov-report=term
+          pytest tests/ -v --tb=short --cov=spotanomaly2_safe --cov-branch --cov-report=xml --cov-report=term
 
   lint:
     name: Code Quality
@@ -90,15 +90,15 @@ jobs:
 
       - name: Lint with ruff
         run: |
-          ruff check spotanomaly2-safe/ tests/
+          ruff check spotanomaly2_safe/ tests/
 
       - name: Format check with ruff
         run: |
-          ruff format --check spotanomaly2-safe/ tests/
+          ruff format --check spotanomaly2_safe/ tests/
 
       - name: Type check with ty
         run: |
-          ty check spotanomaly2-safe/
+          ty check spotanomaly2_safe/
         continue-on-error: true
 
   security:
@@ -126,5 +126,5 @@ jobs:
 
       - name: Security scan with bandit
         run: |
-          bandit -r spotanomaly2-safe/ -f json -o bandit-report.json
+          bandit -r spotanomaly2_safe/ -f json -o bandit-report.json
         continue-on-error: true
